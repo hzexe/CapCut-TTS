@@ -47,7 +47,7 @@ Both routes return raw MP3 bytes with `Content-Type: audio/mpeg`. The Legacy bac
   | 24 | `BV011_streaming` | 新闻女声 |
 
   When `voice` is omitted and `input` contains Chinese characters, index `16` is used automatically; English-only text keeps index `0`. Passing `voice: "zh-CN"` (or `zh`, `中文`, `mandarin`) also resolves to the Chinese default voice. Indices `0`–`15` stay unchanged (Japanese voices).
-- **v2 (`POST /v2/audio/speech`) depends on the account's CapCut Web voice catalog.** With a US account the live catalog returned no Chinese voices (only `en`/`es`/`id`/`jp`/`ru`), so Chinese text falls back to the default voice (a warning is logged) and `voice: "zh-CN"` returns HTTP 400. For reliable Chinese output use the v1 endpoint, or use a CapCut account whose `GET /v2/speakers` catalog includes Chinese (`language` starting with `zh`).
+- **v2 (`POST /v2/audio/speech`) depends on the account's CapCut Web voice catalog.** With a US account the live catalog returned no Chinese voices (only `en`/`es`/`id`/`jp`/`ru`), so Chinese text falls back to the default voice (a warning is logged) and `voice: "zh-CN"` returns HTTP 400. For reliable Chinese output use the v1 endpoint, or use a CapCut account whose `GET /v2/speakers` catalog includes Chinese (`language` starting with `zh`). The missing Chinese voices are bound to the account's store region, not the endpoint country: with the same US account, switching the edit API host to `edit-api-sg.capcut.com` only added 3 more English voices and changing `region` / `store-country-code` / `language` parameters only localised voice titles (e.g. `Bestie` → 闺蜜).
 
 Text chunking (`splitTtsText`) already splits on Chinese punctuation (`。！？；，：、`) for long input.
 
