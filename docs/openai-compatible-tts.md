@@ -7,7 +7,16 @@ This fork exposes two independent OpenAI-style speech endpoints. Existing CapCut
 | Backend | Endpoint | Account requirement |
 | --- | --- | --- |
 | Legacy WebSocket (v1) | `POST /v1/audio/speech` | No CapCut account |
-| Web Session (v2) | `POST /v2/audio/speech` | `CAPCUT_EMAIL` and `CAPCUT_PASSWORD` |
+| Web Session (v2) | `POST /v2/audio/speech` | `CAPCUT_EMAIL` and `CAPCUT_PASSWORD` (or `CAPCUT_COOKIE`), optional |
+
+### v1-only (anonymous) mode
+
+CapCut credentials are optional. When `CAPCUT_COOKIE`, `CAPCUT_EMAIL` and `CAPCUT_PASSWORD` are all unset there is no account mode:
+
+- The server starts normally; only v1 (anonymous Legacy) is active.
+- The v2 session warmup / background refresh task is skipped, no login is attempted, and no `capcut-session.json` cookie store is created.
+- All v2 routes (`/v2/speakers`, `/v2/synthesize`, `/v2/audio/speech`, …) fail fast with HTTP 503 and the message `CapCut account credentials are not configured; use /v1 endpoints`.
+- All v1 routes (`GET /v1/models`, `GET /v1/synthesize`, `POST /v1/audio/speech`) work unchanged.
 
 Both endpoints accept an OpenAI-style JSON body:
 

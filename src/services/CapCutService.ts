@@ -389,6 +389,12 @@ class CapCutService {
   async ensureAuthenticated(force = false): Promise<CapCutSessionState> {
     await this.restorePromise;
 
+    if (!this.hasCredentials()) {
+      throw new Error(
+        'CapCut account credentials are not configured; use /v1 endpoints'
+      );
+    }
+
     if (!force && this.session) {
       const sessionAge = Date.now() - this.session.verifiedAt;
 
@@ -492,6 +498,17 @@ class CapCutService {
     });
 
     await this.login();
+  }
+
+  /**
+   * CapCut アカウント認証情報（ブラウザ Cookie またはメール/パスワード）が設定されているか
+   * false の場合は v1（Legacy・匿名）専用モードとして動作する
+   */
+  hasCredentials(): boolean {
+    return (
+      this.hasExternalCookieSession() ||
+      Boolean(env.CAPCUT_EMAIL && env.CAPCUT_PASSWORD)
+    );
   }
 
   /**
@@ -718,6 +735,12 @@ class CapCutService {
    * CapCut へログインしてワークスペースまで確定させる
    */
   private async login(): Promise<CapCutSessionState> {
+    if (!env.CAPCUT_EMAIL || !env.CAPCUT_PASSWORD) {
+      throw new Error(
+        'CapCut account credentials are not configured; use /v1 endpoints'
+      );
+    }
+
     logger.info('CapCut login flow started');
     this.verifyFp = env.CAPCUT_VERIFY_FP ?? createVerifyFp();
     await this.resetLoginAttemptState();
@@ -1784,6 +1807,13 @@ let sessionRefreshTimer: NodeJS.Timeout | null = null;
  * CapCut セッションのバックグラウンド更新を開始する
  */
 export const startCapCutSessionTask = async () => {
+  if (!capCutService.hasCredentials()) {
+    logger.info(
+      'CapCut account credentials are not configured. Running in v1-only (anonymous) mode; Web Session warmup and refresh are disabled'
+    );
+    return;
+  }
+
   try {
     await capCutService.warmup();
   } catch (error) {

@@ -116,21 +116,9 @@ const envSchema = z.object({
   LOG_LEVEL: logLevelSchema,
   ERROR_HANDLE: booleanFlag,
   SESSION_REFRESH_INTERVAL_MINUTES: z.coerce.number().positive().default(10),
-})
-  .superRefine((data, context) => {
-    if (data.CAPCUT_COOKIE?.trim()) {
-      return;
-    }
-
-    if (!data.CAPCUT_EMAIL || !data.CAPCUT_PASSWORD) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['CAPCUT_COOKIE'],
-        message:
-          'Set CAPCUT_COOKIE (browser session cookie), or both CAPCUT_EMAIL and CAPCUT_PASSWORD',
-      });
-    }
-  });
+});
+// CapCut の認証情報（CAPCUT_COOKIE または CAPCUT_EMAIL + CAPCUT_PASSWORD）は任意。
+// 未設定の場合は v1（Legacy・匿名）のみで動作し、v2 エンドポイントは 503 を返す。
 
 const parsedEnv = envSchema.safeParse(process.env);
 
