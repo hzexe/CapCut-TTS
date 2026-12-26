@@ -21,6 +21,7 @@ import { CookieJar } from '@/lib/capcut/cookieJar';
 import { capCutConstants } from '@/lib/capcut/constants';
 import { CapCutApiError, unwrapJsonResponse } from '@/lib/capcut/responseUtils';
 import { splitTtsText } from '@/lib/string';
+import { parseLanguageFilter, speakerLanguageMatches } from '@/lib/speechLanguage';
 import { isSemverLike } from '@/lib/capcutBundle/bundleExtractionUtils';
 import {
   parseSpeaker,
@@ -284,7 +285,16 @@ class CapCutService {
    * 利用可能な話者一覧を返す
    */
   async listSpeakers(): Promise<SpeakerInfo[]> {
-    return toSpeakerInfoList(await this.loadSpeakers());
+    const speakers = toSpeakerInfoList(await this.loadSpeakers());
+    const languageFilter = parseLanguageFilter(env.CAPCUT_VOICE_LANGUAGES);
+
+    if (languageFilter.length === 0) {
+      return speakers;
+    }
+
+    return speakers.filter((speaker) =>
+      speakerLanguageMatches(speaker.language, languageFilter)
+    );
   }
 
   /**

@@ -91,6 +91,8 @@ const envSchema = z.object({
     .default('こんにちは、これは話者プレビューです。'),
   CAPCUT_SPEAKER_PREVIEW_MAX_AGE_DAYS: z.coerce.number().positive().default(14),
   CAPCUT_EXCLUDE_VIP_VOICES: optionalBooleanFlag,
+  // 音色一覧の言語フィルター（例: zh / zh,ja）。空なら全言語を返す
+  CAPCUT_VOICE_LANGUAGES: z.string().optional(),
   CAPCUT_TTS_TEXT_CHUNK_MAX_LENGTH: z.coerce
     .number()
     .int()

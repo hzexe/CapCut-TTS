@@ -116,3 +116,16 @@ Notes from a verified US browser session:
 - Verified: email/password auto login → `GET /v2/speakers` returned the real catalog
   (76 voices) and `POST /v2/audio/speech` returned HTTP 200 `audio/mpeg` MP3 audio in both
   English and Chinese.
+
+### Filtering voices by language
+
+Set `CAPCUT_VOICE_LANGUAGES` in `.env` to hide voices of other languages from the listings and selection:
+
+```dotenv
+CAPCUT_VOICE_LANGUAGES=zh
+```
+
+- `GET /v1/models` then returns only the 9 Mandarin Legacy voices (their original `type` indices / IDs are unchanged).
+- `POST /v1/audio/speech` rejects a filtered-out voice with HTTP 400 and auto-selects only from the allowed voices.
+- `GET /v2/speakers` and `POST /v2/audio/speech` consider only allowed voices. With a US account (no Chinese voices in its catalog) v2 then has no usable voices and returns HTTP 503 with a hint to use v1 or adjust the filter.
+- Comma/space separated values such as `zh,ja` are accepted; unset or empty means no filter.

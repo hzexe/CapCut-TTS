@@ -44,3 +44,55 @@ export const normalizeLanguageAlias = (value?: string): string | null => {
 
   return null;
 };
+
+/** Map short prefixes used by CapCut speaker ids to ISO-like codes. */
+const canonicalLanguageAliases: Record<string, string> = {
+  jp: 'ja',
+  cn: 'zh',
+};
+
+const canonicalLanguage = (value: string): string => {
+  const normalized = value.trim().toLowerCase();
+  return canonicalLanguageAliases[normalized] ?? normalized;
+};
+
+/**
+ * Parse `CAPCUT_VOICE_LANGUAGES` (e.g. "zh" or "zh,ja") into a canonical
+ * language allow-list. An empty result means "no filter".
+ */
+export const parseLanguageFilter = (raw?: string | null): string[] => {
+  if (!raw) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,\s]+/)
+        .map((value) => canonicalLanguage(normalizeLanguageAlias(value) ?? value))
+        .filter(Boolean)
+    )
+  );
+};
+
+/** True when `language` is allowed by the configured language allow-list. */
+export const speakerLanguageMatches = (
+  language: string | undefined,
+  filter: string[]
+): boolean => {
+  if (filter.length === 0) {
+    return true;
+  }
+
+  const candidate = canonicalLanguage(language ?? '');
+  if (!candidate) {
+    return false;
+  }
+
+  return filter.some(
+    (code) =>
+      candidate === code ||
+      candidate.startsWith(`${code}-`) ||
+      candidate.startsWith(`${code}_`)
+  );
+};

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import env from '@/configs/env';
 import { openAiAuth } from '@/middleware/openAiAuth';
 import { sendOpenAiAudio, sendOpenAiError } from '@/lib/openAiSpeech';
 import { containsChinese, normalizeLanguageAlias } from '@/lib/speechLanguage';
@@ -57,7 +58,7 @@ audioRouter.post('/speech', async (req, res) => {
     if (isAutoVoice) {
       if (containsChinese(body.input)) {
         selectedSpeaker = findSpeakerByLanguage(speakers, 'zh');
-        if (!selectedSpeaker) {
+        if (!selectedSpeaker && speakers.length > 0) {
           logger.warn(
             'Chinese input requested but the current CapCut Web Session voice catalog has no Chinese voice. Falling back to the default voice. Use /v1/audio/speech for Chinese.'
           );
@@ -85,7 +86,9 @@ audioRouter.post('/speech', async (req, res) => {
         res,
         isAutoVoice ? 503 : 400,
         isAutoVoice
-          ? 'No Web Session voices are currently available'
+          ? env.CAPCUT_VOICE_LANGUAGES?.trim()
+            ? `No Web Session voice matches the configured voice language filter (${env.CAPCUT_VOICE_LANGUAGES}). Use /v1/audio/speech for Chinese or adjust CAPCUT_VOICE_LANGUAGES.`
+            : 'No Web Session voices are currently available'
           : `Unknown Web Session voice '${requestedVoice}'. Use an ID from GET /v2/speakers.`,
         isAutoVoice ? undefined : 'voice'
       );
