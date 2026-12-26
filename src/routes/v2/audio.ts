@@ -1,12 +1,32 @@
 import { Router } from 'express';
 import { openAiAuth } from '@/middleware/openAiAuth';
 import { sendOpenAiAudio, sendOpenAiError } from '@/lib/openAiSpeech';
+import { containsChinese, normalizeLanguageAlias } from '@/lib/speechLanguage';
 import { OpenAiSpeechBodySchema } from '@/schemas/openAiSpeech';
 import capCutService from '@/services/CapCutService';
+import type { SpeakerInfo } from '@/types/capcut';
 import logger from '@/services/logger';
 
 const audioRouter = Router();
 audioRouter.use(openAiAuth);
+
+const findSpeakerByVoiceId = (
+  speakers: SpeakerInfo[],
+  requestedVoice: string
+): SpeakerInfo | undefined =>
+  speakers.find((speaker) =>
+    [speaker.id, speaker.speaker, speaker.resourceId, speaker.name].some(
+      (value) => value?.toLowerCase() === requestedVoice.toLowerCase()
+    )
+  );
+
+const findSpeakerByLanguage = (
+  speakers: SpeakerInfo[],
+  language: string
+): SpeakerInfo | undefined =>
+  speakers.find((speaker) =>
+    (speaker.language ?? '').toLowerCase().startsWith(language)
+  );
 
 /** OpenAI-compatible Web Session TTS: POST /v2/audio/speech */
 audioRouter.post('/speech', async (req, res) => {
@@ -27,22 +47,47 @@ audioRouter.post('/speech', async (req, res) => {
   try {
     const speakers = await capCutService.listSpeakers();
     const requestedVoice = body.voice;
-    const selectedSpeaker = requestedVoice
-      ? speakers.find((speaker) =>
-          [speaker.id, speaker.speaker, speaker.resourceId, speaker.name].some(
-            (value) => value?.toLowerCase() === requestedVoice.toLowerCase()
-          )
-        )
-      : speakers[0];
+    const isAutoVoice =
+      requestedVoice === undefined ||
+      requestedVoice === 'auto' ||
+      requestedVoice === 'default';
+    const languageAlias = normalizeLanguageAlias(requestedVoice);
+
+    let selectedSpeaker: SpeakerInfo | undefined;
+    if (isAutoVoice) {
+      if (containsChinese(body.input)) {
+        selectedSpeaker = findSpeakerByLanguage(speakers, 'zh');
+        if (!selectedSpeaker) {
+          logger.warn(
+            'Chinese input requested but the current CapCut Web Session voice catalog has no Chinese voice. Falling back to the default voice. Use /v1/audio/speech for Chinese.'
+          );
+        }
+      }
+      selectedSpeaker = selectedSpeaker ?? speakers[0];
+    } else if (languageAlias) {
+      selectedSpeaker = findSpeakerByLanguage(speakers, languageAlias);
+    } else {
+      selectedSpeaker = findSpeakerByVoiceId(speakers, requestedVoice);
+    }
 
     if (!selectedSpeaker) {
+      if (languageAlias) {
+        sendOpenAiError(
+          res,
+          400,
+          `No Web Session voice is available for language '${requestedVoice}'. The current CapCut voice catalog has no matching voice; use /v1/audio/speech for Chinese or an ID from GET /v2/speakers.`,
+          'voice'
+        );
+        return;
+      }
+
       sendOpenAiError(
         res,
-        requestedVoice ? 400 : 503,
-        requestedVoice
-          ? `Unknown Web Session voice '${requestedVoice}'. Use an ID from GET /v2/speakers.`
-          : 'No Web Session voices are currently available',
-        requestedVoice ? 'voice' : undefined
+        isAutoVoice ? 503 : 400,
+        isAutoVoice
+          ? 'No Web Session voices are currently available'
+          : `Unknown Web Session voice '${requestedVoice}'. Use an ID from GET /v2/speakers.`,
+        isAutoVoice ? undefined : 'voice'
       );
       return;
     }

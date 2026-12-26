@@ -119,6 +119,70 @@ export const capCutLegacySpeakers: CapCutLegacySpeaker[] = [
     language: 'ja',
     type: 15,
   },
+  // 中文（普通话）音色。Legacy WebSocket で中国語テキストの合成を実機確認済み
+  {
+    id: 'BV700_streaming',
+    title: '灿灿',
+    description: '中文女声（活泼解说）',
+    language: 'zh',
+    type: 16,
+  },
+  {
+    id: 'BV001_streaming',
+    title: '通用女声',
+    description: '中文通用女声',
+    language: 'zh',
+    type: 17,
+  },
+  {
+    id: 'BV002_streaming',
+    title: '通用男声',
+    description: '中文通用男声',
+    language: 'zh',
+    type: 18,
+  },
+  {
+    id: 'BV004_streaming',
+    title: '开朗青年',
+    description: '中文青年男声',
+    language: 'zh',
+    type: 19,
+  },
+  {
+    id: 'BV005_streaming',
+    title: '活泼女声',
+    description: '中文活泼女声',
+    language: 'zh',
+    type: 20,
+  },
+  {
+    id: 'BV405_streaming',
+    title: '甜美小源',
+    description: '中文甜美女声',
+    language: 'zh',
+    type: 21,
+  },
+  {
+    id: 'BV064_streaming',
+    title: '小萝莉',
+    description: '中文少女音',
+    language: 'zh',
+    type: 22,
+  },
+  {
+    id: 'BV102_streaming',
+    title: '儒雅青年',
+    description: '中文儒雅男声',
+    language: 'zh',
+    type: 23,
+  },
+  {
+    id: 'BV011_streaming',
+    title: '新闻女声',
+    description: '中文新闻播报女声',
+    language: 'zh',
+    type: 24,
+  },
 ];
 
 export const legacySpeakers = capCutLegacySpeakers.map((model) => model.id) as [

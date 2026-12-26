@@ -23,12 +23,33 @@ Both endpoints accept an OpenAI-style JSON body:
 
 - `model`: required non-empty string. It is accepted for client compatibility; the URL selects the backend.
 - `input`: required text to synthesize.
-- `voice`: optional voice selector. v1 accepts an index (`0`–`15`) or a Legacy voice ID from `GET /v1/models`. v2 accepts an ID/name from `GET /v2/speakers`; when omitted, the first available speaker is used.
+- `voice`: optional voice selector. v1 accepts an index (`0`–`24`), a Legacy voice ID from `GET /v1/models`, or a language alias (`zh`, `zh-CN`, `ja`, `en`, …). v2 accepts an ID/name from `GET /v2/speakers` or a language alias. When omitted (or `auto`/`default`), Chinese text automatically selects a Chinese voice on v1; otherwise the first available voice is used.
 - `speed`: optional multiplier from `0.25` to `2.0`, default `1.0`.
 - `response_format`: currently only `mp3` is supported. Other formats are rejected rather than mislabeled or silently transcoded.
 - `stream`: optional boolean extension. Set `true` to stream the MP3 response; default is `false`.
 
 Both routes return raw MP3 bytes with `Content-Type: audio/mpeg`. The Legacy backend's old routes previously labelled MPEG audio as `audio/wav`; those existing responses now use the correct `audio/mpeg` content type too.
+
+## Chinese (Mandarin) support
+
+- **v1 (`POST /v1/audio/speech`) fully supports Chinese.** Indices `16`–`24` of `GET /v1/models` are Mandarin voices verified against the Legacy WebSocket:
+
+  | Index | Voice ID | Name |
+  | --- | --- | --- |
+  | 16 | `BV700_streaming` | 灿灿 (default Chinese voice) |
+  | 17 | `BV001_streaming` | 通用女声 |
+  | 18 | `BV002_streaming` | 通用男声 |
+  | 19 | `BV004_streaming` | 开朗青年 |
+  | 20 | `BV005_streaming` | 活泼女声 |
+  | 21 | `BV405_streaming` | 甜美小源 |
+  | 22 | `BV064_streaming` | 小萝莉 |
+  | 23 | `BV102_streaming` | 儒雅青年 |
+  | 24 | `BV011_streaming` | 新闻女声 |
+
+  When `voice` is omitted and `input` contains Chinese characters, index `16` is used automatically; English-only text keeps index `0`. Passing `voice: "zh-CN"` (or `zh`, `中文`, `mandarin`) also resolves to the Chinese default voice. Indices `0`–`15` stay unchanged (Japanese voices).
+- **v2 (`POST /v2/audio/speech`) depends on the account's CapCut Web voice catalog.** With a US account the live catalog returned no Chinese voices (only `en`/`es`/`id`/`jp`/`ru`), so Chinese text falls back to the default voice (a warning is logged) and `voice: "zh-CN"` returns HTTP 400. For reliable Chinese output use the v1 endpoint, or use a CapCut account whose `GET /v2/speakers` catalog includes Chinese (`language` starting with `zh`).
+
+Text chunking (`splitTtsText`) already splits on Chinese punctuation (`。！？；，：、`) for long input.
 
 ## API key
 
