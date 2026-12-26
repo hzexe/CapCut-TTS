@@ -46,27 +46,33 @@ const logLevelSchema = z
 const envSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
   PORT: z.coerce.number().int().positive().default(8080),
+  OPENAI_API_KEY: z.string().min(1).optional(),
   CORS_POLICY_ORIGIN: z.string().optional(),
   ORIGIN: z.string().optional(),
   CAPCUT_WEB_URL: z.string().url().default('https://www.capcut.com'),
   CAPCUT_EDIT_API_URL: z
     .string()
     .url()
-    .default('https://edit-api-sg.capcut.com'),
+    .default('https://web-edit.us.capcut.com'),
   CAPCUT_LOGIN_HOST: z
     .string()
     .url()
-    .default('https://login-row.www.capcut.com'),
+    .default('https://login.us.capcut.com'),
   CAPCUT_FALLBACK_LOGIN_HOST: z
     .string()
     .url()
     .default('https://login.us.capcut.com'),
-  CAPCUT_EMAIL: z.string().email('CAPCUT_EMAIL must be a valid email'),
-  CAPCUT_PASSWORD: z.string().min(1, 'CAPCUT_PASSWORD is required'),
-  CAPCUT_LOCALE: z.string().min(1).default('ja-JP'),
-  CAPCUT_PAGE_LOCALE: z.string().min(1).default('ja-jp'),
-  CAPCUT_REGION: z.string().min(1).default('JP'),
-  CAPCUT_STORE_COUNTRY_CODE: z.string().min(1).default('jp'),
+  // ブラウザログイン済みの Cookie ヘッダー文字列（CAPCUT_COOKIE がある場合はそちらを優先）
+  CAPCUT_COOKIE: z.string().min(1).optional(),
+  CAPCUT_EMAIL: z
+    .string()
+    .email('CAPCUT_EMAIL must be a valid email')
+    .optional(),
+  CAPCUT_PASSWORD: z.string().min(1, 'CAPCUT_PASSWORD is required').optional(),
+  CAPCUT_LOCALE: z.string().min(1).default('en-US'),
+  CAPCUT_PAGE_LOCALE: z.string().min(1).default('en-us'),
+  CAPCUT_REGION: z.string().min(1).default('US'),
+  CAPCUT_STORE_COUNTRY_CODE: z.string().min(1).default('us'),
   CAPCUT_DEVICE_ID: z.string().min(1).optional(),
   CAPCUT_TDID: z.string().min(1).optional(),
   CAPCUT_VERIFY_FP: z.string().min(1).optional(),
@@ -108,7 +114,21 @@ const envSchema = z.object({
   LOG_LEVEL: logLevelSchema,
   ERROR_HANDLE: booleanFlag,
   SESSION_REFRESH_INTERVAL_MINUTES: z.coerce.number().positive().default(10),
-});
+})
+  .superRefine((data, context) => {
+    if (data.CAPCUT_COOKIE?.trim()) {
+      return;
+    }
+
+    if (!data.CAPCUT_EMAIL || !data.CAPCUT_PASSWORD) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CAPCUT_COOKIE'],
+        message:
+          'Set CAPCUT_COOKIE (browser session cookie), or both CAPCUT_EMAIL and CAPCUT_PASSWORD',
+      });
+    }
+  });
 
 const parsedEnv = envSchema.safeParse(process.env);
 

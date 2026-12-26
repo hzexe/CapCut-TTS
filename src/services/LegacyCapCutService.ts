@@ -52,7 +52,9 @@ class LegacyCapCutService {
 
     return {
       buffer,
-      contentType: 'audio/wav',
+      // Legacy websocket payloads are MPEG Layer III, despite older upstream
+      // responses labelling them as WAV.
+      contentType: 'audio/mpeg',
       contentLength: String(buffer.byteLength),
     };
   }
@@ -67,7 +69,7 @@ class LegacyCapCutService {
 
     return {
       stream: this.createAudioStream(tokenState, options),
-      contentType: 'audio/wav',
+      contentType: 'audio/mpeg',
       contentLength: undefined,
       fileName: undefined,
     };

@@ -205,7 +205,11 @@ class CapCutService {
     });
 
   constructor() {
-    this.restorePromise = this.restorePersistedSession();
+    this.restorePromise = (async () => {
+      await this.restorePersistedSession();
+      // CAPCUT_COOKIE が指定されている場合はブラウザのログイン済み Cookie を優先する
+      this.applyExternalCookieSession();
+    })();
   }
 
   /**
@@ -401,12 +405,168 @@ class CapCutService {
         }
       }
 
+      if (this.hasExternalCookieSession()) {
+        try {
+          return await this.establishCookieSession();
+        } catch (error) {
+          if (!env.CAPCUT_EMAIL || !env.CAPCUT_PASSWORD) {
+            throw error;
+          }
+
+          logger.warn(
+            'CapCut cookie session is no longer valid. Falling back to email/password login',
+            { error }
+          );
+        }
+      }
+
       return this.login();
     })().finally(() => {
       this.sessionPromise = null;
     });
-
     return this.sessionPromise;
+  }
+
+  /**
+   * sid_guard Cookie から現在セッションの失効時刻を読む
+   * 形式: <sid>|<issuedAtSec>|<maxAgeSec>|<humanDate>
+   */
+  private getSessionExpiryMs(): { expiresAt: number } | null {
+    const raw = this.cookieJar.get('sid_guard');
+    if (!raw) {
+      return null;
+    }
+
+    const parts = decodeURIComponent(raw).split('|');
+    if (parts.length < 3) {
+      return null;
+    }
+
+    const issuedAtSec = Number(parts[1]);
+    const maxAgeSec = Number(parts[2]);
+    if (!Number.isFinite(issuedAtSec) || !Number.isFinite(maxAgeSec)) {
+      return null;
+    }
+
+    return { expiresAt: (issuedAtSec + maxAgeSec) * 1000 };
+  }
+
+  /**
+   * セッションの失効時刻が近い場合、期限切れを待たずに事前再ログインする
+   * sid_guard の余命が 30 分を切ったら更新する（Cookie のみ設定時は何もしない）
+   */
+  async refreshSessionIfExpiring(): Promise<void> {
+    await this.restorePromise;
+
+    const expiry = this.getSessionExpiryMs();
+    const now = Date.now();
+    const refreshMarginMs = 30 * 60 * 1000;
+
+    if (expiry) {
+      if (expiry.expiresAt - now > refreshMarginMs) {
+        return;
+      }
+    } else if (
+      this.session &&
+      now - this.session.loggedInAt < 5 * 60 * 60 * 1000
+    ) {
+      return;
+    }
+
+    if (!env.CAPCUT_EMAIL || !env.CAPCUT_PASSWORD) {
+      return;
+    }
+
+    logger.info('CapCut session expires soon. Refreshing in background', {
+      expiresAt: expiry ? new Date(expiry.expiresAt).toISOString() : undefined,
+    });
+
+    await this.login();
+  }
+
+  /**
+   * CAPCUT_COOKIE によるブラウザセッションが設定されているか
+   */
+  private hasExternalCookieSession(): boolean {
+    return Boolean(env.CAPCUT_COOKIE?.trim());
+  }
+
+  /**
+   * ブラウザで取得した Cookie ヘッダー文字列を CookieJar へ反映する
+   * すべての *.capcut.com サブドメイン（www / login / edit-api）に送信される
+   */
+  private applyExternalCookieSession() {
+    const raw = env.CAPCUT_COOKIE?.trim();
+    if (!raw) {
+      return;
+    }
+
+    const cookieHeader = raw.replace(/^cookie\s*:\s*/i, '');
+    let applied = 0;
+
+    for (const part of cookieHeader.split(';')) {
+      const separatorIndex = part.indexOf('=');
+      if (separatorIndex <= 0) {
+        continue;
+      }
+
+      const name = part.slice(0, separatorIndex).trim();
+      const value = part.slice(separatorIndex + 1).trim();
+
+      if (!name || !value) {
+        continue;
+      }
+
+      this.cookieJar.set(name, value, 'capcut.com', '/', false);
+      applied += 1;
+    }
+
+    this.syncDeviceIdFromCookies();
+    logger.info('Applied external CapCut cookie session', {
+      cookieCount: applied,
+    });
+  }
+
+  /**
+   * メール/パスワードログインを行わず、CAPCUT_COOKIE だけでセッションを構築する
+   */
+  private async establishCookieSession(): Promise<CapCutSessionState> {
+    logger.info('Establishing CapCut session from CAPCUT_COOKIE');
+    this.applyExternalCookieSession();
+
+    const accountInfo = await this.fetchAccountInfo().catch((error) => {
+      logger.warn('CapCut account info lookup failed in cookie session mode', {
+        error,
+      });
+      return null;
+    });
+
+    await this.ensureEditorBundleConfig(true);
+    const workspace = await this.fetchPrimaryWorkspace();
+
+    const session: CapCutSessionState = {
+      userId: normalizeStringId(accountInfo?.user_id) ?? '',
+      screenName: normalizeString(accountInfo?.screen_name) ?? '',
+      workspaceId: workspace.workspace_id,
+      loginHost: env.CAPCUT_LOGIN_HOST,
+      verifyFp: this.verifyFp,
+      deviceId: this.deviceId,
+      loggedInAt: Date.now(),
+      verifiedAt: Date.now(),
+    };
+
+    if (!session.workspaceId) {
+      throw new Error('CapCut cookie session did not expose workspace info');
+    }
+
+    this.session = session;
+    await this.persistSession();
+    void this.refreshEditorBundleConfig();
+    logger.info('CapCut cookie session established', {
+      userId: session.userId,
+      workspaceId: session.workspaceId,
+    });
+    return session;
   }
 
   /**
@@ -644,7 +804,7 @@ class CapCutService {
   private async primeCookies() {
     const response = await getLoginPage({
       requester: this.fetchWithCookies.bind(this),
-      path: `/${env.CAPCUT_PAGE_LOCALE}/login`,
+      path: '/login',
       headers: {
         Accept:
           'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
@@ -697,7 +857,7 @@ class CapCutService {
         },
         body: buildSensitiveFormBody(
           {
-            email: env.CAPCUT_EMAIL,
+            email: env.CAPCUT_EMAIL ?? '',
           },
           ['email']
         ),
@@ -738,7 +898,7 @@ class CapCutService {
       body: new URLSearchParams({
         type: '2',
         hashed_id: createEmailRegionHashWithSalt(
-          env.CAPCUT_EMAIL
+          env.CAPCUT_EMAIL ?? ''
         ),
       }).toString(),
     });
@@ -758,8 +918,17 @@ class CapCutService {
       aid: appId,
       account_sdk_source: 'web',
       sdk_version: loginSdkVersion,
-      language: env.CAPCUT_LOCALE,
+      language: 'en',
       verifyFp: this.verifyFp,
+      timezone_name: 'Asia/Shanghai',
+      webid: this.deviceId,
+      browser_language: env.CAPCUT_LOCALE,
+      browser_name: 'Mozilla',
+      browser_platform: 'Win32',
+      browser_version: env.USER_AGENT.replace(/^Mozilla\//, ''),
+      cookie_enabled: 'true',
+      screen_height: '1440',
+      screen_width: '2560',
     };
     const headers = {
       Accept: 'application/json, text/javascript',
@@ -768,15 +937,15 @@ class CapCutService {
       appid: appId,
       did: this.deviceId,
       Origin: env.CAPCUT_WEB_URL,
-      Referer: `${env.CAPCUT_WEB_URL}/${env.CAPCUT_PAGE_LOCALE}/login`,
+      Referer: `${env.CAPCUT_WEB_URL}/`,
       'store-country-code': env.CAPCUT_STORE_COUNTRY_CODE,
       'store-country-code-src': 'uid',
       'x-tt-passport-csrf-token': this.getPassportCsrfToken(loginHost) ?? '',
     };
     const body = buildSensitiveFormBody(
       {
-        email: env.CAPCUT_EMAIL,
-        password: env.CAPCUT_PASSWORD,
+        email: env.CAPCUT_EMAIL ?? '',
+        password: env.CAPCUT_PASSWORD ?? '',
       },
       ['email', 'password']
     );
@@ -1620,9 +1789,14 @@ export const startCapCutSessionTask = async () => {
 
   sessionRefreshTimer = setInterval(
     () => {
-      void capCutService.ensureAuthenticated().catch((error) => {
-        logger.warn('Background CapCut session validation failed', { error });
-      });
+      void (async () => {
+        try {
+          await capCutService.refreshSessionIfExpiring();
+          await capCutService.ensureAuthenticated();
+        } catch (error) {
+          logger.warn('Background CapCut session validation failed', { error });
+        }
+      })();
     },
     env.SESSION_REFRESH_INTERVAL_MINUTES * 60 * 1000
   );
